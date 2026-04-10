@@ -1,0 +1,6 @@
+environment: prod
+base_url: http://prod-simulator:8080
+rabbitmq_host: prod-rabbitmq
+redis_host: prod-redis
+redis_port: 6379
+test_timeout_seconds: 900

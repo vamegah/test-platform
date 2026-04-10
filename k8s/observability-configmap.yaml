@@ -1,0 +1,70 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: observability-config
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 15s
+    scrape_configs:
+      - job_name: "orchestrator"
+        static_configs:
+          - targets: ["orchestrator:8000"]
+      - job_name: "metrics"
+        static_configs:
+          - targets: ["metrics:8001"]
+  datasource.yml: |
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        type: prometheus
+        access: proxy
+        url: http://prometheus:9090
+        isDefault: true
+        editable: false
+  dashboard.yml: |
+    apiVersion: 1
+    providers:
+      - name: Enterprise Test Platform
+        orgId: 1
+        folder: Enterprise Validation
+        type: file
+        disableDeletion: false
+        editable: true
+        options:
+          path: /var/lib/grafana/dashboards
+  test-platform-overview.json: |
+    {
+      "title": "Test Platform Overview",
+      "panels": [
+        {
+          "type": "stat",
+          "title": "Total Test Runs",
+          "targets": [
+            {
+              "expr": "sum(test_runs_total)"
+            }
+          ]
+        },
+        {
+          "type": "timeseries",
+          "title": "Test Duration",
+          "targets": [
+            {
+              "expr": "rate(test_duration_seconds_sum[5m])"
+            }
+          ]
+        },
+        {
+          "type": "gauge",
+          "title": "Flaky Test Percentage",
+          "targets": [
+            {
+              "expr": "flaky_test_percentage"
+            }
+          ]
+        }
+      ],
+      "schemaVersion": 36,
+      "version": 1
+    }

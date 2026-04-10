@@ -1,0 +1,6 @@
+environment: sit
+base_url: http://localhost:8080
+rabbitmq_host: localhost
+redis_host: localhost
+redis_port: 6379
+test_timeout_seconds: 300

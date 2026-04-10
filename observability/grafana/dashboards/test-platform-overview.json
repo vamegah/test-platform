@@ -1,0 +1,34 @@
+{
+  "title": "Test Platform Overview",
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Total Test Runs",
+      "targets": [
+        {
+          "expr": "sum(test_runs_total)"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Test Duration",
+      "targets": [
+        {
+          "expr": "rate(test_duration_seconds_sum[5m])"
+        }
+      ]
+    },
+    {
+      "type": "gauge",
+      "title": "Flaky Test Percentage",
+      "targets": [
+        {
+          "expr": "flaky_test_percentage"
+        }
+      ]
+    }
+  ],
+  "schemaVersion": 36,
+  "version": 1
+}

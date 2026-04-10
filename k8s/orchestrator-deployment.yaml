@@ -1,0 +1,90 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: test-orchestrator
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: orchestrator
+  template:
+    metadata:
+      labels:
+        app: orchestrator
+    spec:
+      containers:
+      - name: orchestrator
+        image: orchestrator:latest
+        env:
+        - name: REDIS_HOST
+          value: redis
+        - name: REDIS_PORT
+          value: "6379"
+        - name: RABBITMQ_HOST
+          value: rabbitmq
+        - name: TARGET_BASE_URL
+          value: http://simulator:8080
+        - name: TEST_REPORTS_DIR
+          value: /app/reports
+        - name: TEST_ROOT
+          value: /app/automation_framework/tests
+        - name: ORCHESTRATOR_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: orchestrator-secrets
+              key: ORCHESTRATOR_API_KEY
+        - name: MOCK_ADMIN_USERNAME
+          valueFrom:
+            secretKeyRef:
+              name: orchestrator-secrets
+              key: MOCK_ADMIN_USERNAME
+        - name: MOCK_ADMIN_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: orchestrator-secrets
+              key: MOCK_ADMIN_PASSWORD
+        - name: MOCK_VALID_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: orchestrator-secrets
+              key: MOCK_VALID_TOKEN
+        ports:
+        - containerPort: 8000
+        volumeMounts:
+        - name: test-reports
+          mountPath: /app/reports
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 10
+          periodSeconds: 20
+        resources:
+          requests:
+            cpu: "250m"
+            memory: "256Mi"
+          limits:
+            cpu: "1000m"
+            memory: "1Gi"
+      volumes:
+      - name: test-reports
+        persistentVolumeClaim:
+          claimName: test-reports-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: orchestrator
+spec:
+  selector:
+    app: orchestrator
+  ports:
+  - name: http
+    port: 8000
+    targetPort: 8000

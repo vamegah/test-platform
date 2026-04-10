@@ -1,0 +1,6 @@
+environment: uat
+base_url: http://simulator:8080
+rabbitmq_host: rabbitmq
+redis_host: redis
+redis_port: 6379
+test_timeout_seconds: 600

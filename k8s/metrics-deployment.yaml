@@ -1,0 +1,53 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: metrics
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: metrics
+  template:
+    metadata:
+      labels:
+        app: metrics
+    spec:
+      containers:
+      - name: metrics
+        image: enterprise-test-platform-metrics:latest
+        command:
+        - python
+        - observability/metrics_collector.py
+        env:
+        - name: METRICS_REPORT_GLOB
+          value: /app/reports/*.xml
+        - name: PYTHONPATH
+          value: /app
+        ports:
+        - containerPort: 8001
+        volumeMounts:
+        - name: test-reports
+          mountPath: /app/reports
+        resources:
+          requests:
+            cpu: "100m"
+            memory: "128Mi"
+          limits:
+            cpu: "250m"
+            memory: "256Mi"
+      volumes:
+      - name: test-reports
+        persistentVolumeClaim:
+          claimName: test-reports-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: metrics
+spec:
+  selector:
+    app: metrics
+  ports:
+  - name: http
+    port: 8001
+    targetPort: 8001

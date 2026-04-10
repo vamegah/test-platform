@@ -1,0 +1,150 @@
+services:
+  orchestrator:
+    build:
+      context: .
+      dockerfile: orchestrator/Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      RABBITMQ_HOST: rabbitmq
+      TARGET_BASE_URL: http://simulator:8080
+      TEST_REPORTS_DIR: /app/reports
+      TEST_ROOT: /app/automation_framework/tests
+      TEST_ENV: sit
+      PYTHONPATH: /app
+      ORCHESTRATOR_API_KEY: ${ORCHESTRATOR_API_KEY}
+      MOCK_ADMIN_USERNAME: ${MOCK_ADMIN_USERNAME:-grid_admin}
+      MOCK_ADMIN_PASSWORD: ${MOCK_ADMIN_PASSWORD:-grid_secret}
+      MOCK_VALID_TOKEN: ${MOCK_VALID_TOKEN:-grid-valid-token}
+    volumes:
+      - test-reports:/app/reports
+    depends_on:
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      simulator:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  test-runner:
+    build:
+      context: .
+      dockerfile: automation_framework/Dockerfile.runner
+    environment:
+      TARGET_ENV: sit
+      TARGET_BASE_URL: http://simulator:8080
+      RABBITMQ_HOST: rabbitmq
+      PYTHONPATH: /app
+    volumes:
+      - test-reports:/app/reports
+    depends_on:
+      simulator:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import pathlib; report = pathlib.Path('/app/reports/report.html'); raise SystemExit(0 if report.exists() else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  simulator:
+    build:
+      context: ./simulator
+      dockerfile: Dockerfile.sim
+    ports:
+      - "8080:8080"
+    environment:
+      MOCK_ADMIN_USERNAME: ${MOCK_ADMIN_USERNAME:-grid_admin}
+      MOCK_ADMIN_PASSWORD: ${MOCK_ADMIN_PASSWORD:-grid_secret}
+      MOCK_VALID_TOKEN: ${MOCK_VALID_TOKEN:-grid-valid-token}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=5)"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 20s
+
+  redis:
+    image: redis:alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  prometheus:
+    image: prom/prometheus
+    volumes:
+      - ./observability/prometheus:/etc/prometheus
+    ports:
+      - "9090:9090"
+    depends_on:
+      orchestrator:
+        condition: service_healthy
+      metrics:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:9090/-/healthy"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  grafana:
+    image: grafana/grafana
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:3000/api/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  metrics:
+    build:
+      context: .
+      dockerfile: automation_framework/Dockerfile.runner
+    command: ["python", "observability/metrics_collector.py"]
+    environment:
+      METRICS_REPORT_GLOB: /app/reports/*.xml
+      PYTHONPATH: /app
+    volumes:
+      - test-reports:/app/reports
+    depends_on:
+      orchestrator:
+        condition: service_healthy
+
+volumes:
+  test-reports:

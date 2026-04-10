@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: Enterprise Test Platform
+    orgId: 1
+    folder: Enterprise Validation
+    type: file
+    disableDeletion: false
+    editable: true
+    options:
+      path: /var/lib/grafana/dashboards

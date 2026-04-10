@@ -1,0 +1,87 @@
+name: ci-pipeline
+
+on:
+  push:
+    branches: ["main", "master"]
+  pull_request:
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    services:
+      rabbitmq:
+        image: rabbitmq:3-management
+        ports:
+          - 5672:5672
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+
+      - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r orchestrator/requirements.txt
+          pip install -r automation_framework/requirements.txt
+          pip install -r ai_module/requirements.txt
+
+      - name: Install Playwright browser
+        run: python -m playwright install --with-deps chromium
+
+      - name: Start simulator
+        run: |
+          python -m uvicorn simulator.mock_services.mock_api:app --host 0.0.0.0 --port 8080 &
+          for i in $(seq 1 20); do
+            curl -sf http://127.0.0.1:8080/health && break || sleep 2
+          done
+
+      - name: Run regression suites
+        env:
+          TARGET_BASE_URL: http://127.0.0.1:8080
+          RABBITMQ_HOST: 127.0.0.1
+          PYTHONPATH: .
+        run: |
+          mkdir -p reports
+          pytest automation_framework/tests/api automation_framework/tests/security automation_framework/tests/db automation_framework/tests/resilience automation_framework/tests/performance automation_framework/tests/event_driven --sut-base-url=http://127.0.0.1:8080 --rabbitmq-host=127.0.0.1 --junitxml=reports/ci-results.xml
+
+      - name: Run accessibility and UI checks
+        env:
+          TARGET_BASE_URL: http://127.0.0.1:8080
+          PYTHONPATH: .
+        run: pytest automation_framework/tests/ui automation_framework/tests/accessibility --junitxml=reports/ui-results.xml
+
+      - name: Flaky test analysis
+        env:
+          PYTHONPATH: .
+        run: |
+          python - <<'EOF'
+          import glob, json, logging
+          logging.basicConfig(level=logging.INFO)
+          from ai_module.flaky_detector.analyze_results import detect_flaky_tests, detect_flaky_tests_across_runs
+          reports = glob.glob("reports/*.xml")
+          for r in reports:
+              flaky = detect_flaky_tests(r)
+              if flaky:
+                  print(f"Flaky tests in {r}: {json.dumps(flaky, indent=2)}")
+          if len(reports) > 1:
+              cross = detect_flaky_tests_across_runs(reports)
+              likely = [t for t in cross if t["classification"] == "likely-flaky"]
+              if likely:
+                  print(f"Likely flaky across runs: {json.dumps(likely, indent=2)}")
+          EOF
+
+      - name: Security validation
+        run: bandit -r orchestrator simulator automation_framework -ll
+
+      - name: Publish reports
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4
+        with:
+          name: test-reports
+          path: reports/

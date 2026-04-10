@@ -1,0 +1,6 @@
+FROM python:3.13-slim
+WORKDIR /app
+RUN pip install --no-cache-dir --upgrade pip fastapi uvicorn pika
+COPY ./mock_services /app/mock_services
+COPY ./event_broker /app/event_broker
+CMD ["uvicorn", "mock_services.mock_api:app", "--host", "0.0.0.0", "--port", "8080"]

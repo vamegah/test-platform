@@ -1,0 +1,42 @@
+name: performance-gate
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "automation_framework/tests/performance/**"
+      - "simulator/**"
+
+jobs:
+  performance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r automation_framework/requirements.txt
+
+      - name: Start simulator
+        run: |
+          python -m pip install fastapi uvicorn
+          python -m uvicorn simulator.mock_services.mock_api:app --host 0.0.0.0 --port 8080 &
+          sleep 5
+
+      - name: Enforce latency gate
+        env:
+          TARGET_BASE_URL: http://127.0.0.1:8080
+        run: |
+          mkdir -p reports
+          pytest automation_framework/tests/performance --sut-base-url=http://127.0.0.1:8080 --junitxml=reports/performance-results.xml
+
+      - name: Publish performance report
+        uses: actions/upload-artifact@v4
+        with:
+          name: performance-reports
+          path: reports/
